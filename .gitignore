@@ -1,0 +1,8 @@
+*.ex5
+data/*.csv
+reports/*
+!reports/.gitkeep
+results/*
+!results/.gitkeep
+__pycache__/
+.venv/
