@@ -18,7 +18,7 @@
 //|  (f) MQL_TESTER-guarded CSV logger  (g) ML meta-label gate       |
 //+------------------------------------------------------------------+
 #property copyright "Quant Marketing Agency - QuantForge"
-#property version   "0.10"
+#property version   "0.11"
 #property description "FBX9: swing high/low pending-stop breakout, 9 presets, BE / trail / salvage ladder."
 
 #include <Trade\Trade.mqh>
@@ -225,6 +225,7 @@ input double InpWeight4 = 0.0; input double InpWeight5 = 0.0; input double InpWe
 input group "=== 14 TELEMETRY ==="
 input bool   InpExportCSV           = false;   // Triple-barrier CSV (Strategy Tester single runs ONLY)
 input bool   InpShowPanel           = true;    // On-chart panel (turn off for fast backtests)
+input bool   InpFastTicks           = true;    // Skip ticks inside the same M1 bar (faster tests, same results)
 
 //+------------------------------------------------------------------+
 //| Types and globals                                                |
@@ -1790,6 +1791,14 @@ void OnDeinit(const int reason)
 void OnTick()
 {
    if(!g_ready)
+      return;
+
+   // Fast path: every timeframe used is >= M1 and management is bar-based, so nothing can change
+   // between two ticks of the same M1 bar (equity-based DD breakers and tick-mode are excluded).
+   static datetime lastM1 = 0;
+   bool newM1 = IsNewBar(PERIOD_M1, lastM1);
+   if(InpFastTicks && !newM1 && !g_forceRescan && InpMgmtMode == MGMT_PRESET_BAR &&
+      InpDailyDDPct <= 0.0 && InpMaxDDPct <= 0.0)
       return;
 
    UpdateDayState();

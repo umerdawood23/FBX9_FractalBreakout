@@ -1,8 +1,18 @@
 #!/usr/bin/env python3
-"""Generate MT5 .set files for optimization passes from the EA's own input list.
-Run from the repo root:  python tools/make_sets.py   ->  sets/pass1_P1.set ... pass1_P9.set
 """
-import re, pathlib
+Generate MT5 .set files for every optimization pass, straight from the EA's input list.
+
+Usage (repo root):
+    python tools\\make_sets.py
+    python tools\\make_sets.py --mt5 "C:\\Users\\<you>\\AppData\\Roaming\\MetaQuotes\\Terminal\\<id>\\MQL5\\Profiles\\Tester\\S03_FBX9_FractalBreakout"
+
+Edit tools/locked.json after each pass, then re-run. Layout written (and copied to --mt5):
+    PASS_1\\Ranges\\pass1_P#_range.set     PASS_1\\Locked\\P#_pass1_locked.set
+    PASS_2\\Ranges\\pass2_P#_range.set     PASS_2\\Locked\\P#_pass2_locked.set   (only for presets locked in the previous pass)
+    PASS_3\\Ranges\\pass3_P#_range.set     PASS_3\\Locked\\P#_pass3_locked.set
+"""
+import argparse, json, re, shutil, pathlib
+
 root = pathlib.Path(__file__).resolve().parents[1]
 src = (root / "mql5" / "FBX9_FractalBreakout.mq5").read_text(encoding="utf-8")
 
@@ -33,28 +43,87 @@ for m in re.finditer(r"input\s+(?!group)(\w+)\s+(\w+)\s*=\s*([^;]+);", src):
         val = val.strip('"')
     inputs.append((typ, name, val))
 
-# preset: (Right start/step/stop, Left start/step/stop, centre R, centre L)
-P = {1: ((1, 1, 5), (17, 4, 33), 3, 25), 2: ((1, 1, 5), (9, 3, 21), 3, 15), 3: ((1, 1, 3), (3, 2, 11), 2, 7),
-     4: ((4, 2, 12), (6, 3, 18), 8, 12), 5: ((11, 4, 27), (22, 4, 38), 19, 30), 6: ((17, 4, 33), (17, 4, 33), 25, 25),
-     7: ((15, 4, 31), (17, 4, 33), 23, 25), 8: ((12, 4, 28), (17, 4, 33), 20, 25), 9: ((3, 2, 11), (3, 2, 11), 5, 5)}
+# short key -> EA input name
+NAME = {"side": "InpSideMode", "right": "InpOvrRight", "left": "InpOvrLeft",
+        "sl": "InpMulSL", "tp": "InpMulTP", "be": "InpMulBE", "salv": "InpMulSalvage",
+        "off": "InpMulOffset", "exp": "InpMulExpiry", "sess": "InpSessionStartHour"}
+DEFAULT = {"sl": 1.0, "tp": 1.0, "be": 1.0, "salv": 1.0, "off": 1.0, "exp": 1.0, "sess": 0}
 
-for p, (rr, ll, cr, cl) in P.items():
+# Pass 1 ranges per preset: (Right start/step/stop, Left start/step/stop, source R, source L)
+P1 = {1: ((1, 1, 5), (17, 4, 33), 3, 25), 2: ((1, 1, 5), (9, 3, 21), 3, 15), 3: ((1, 1, 3), (3, 2, 11), 2, 7),
+      4: ((4, 2, 12), (6, 3, 18), 8, 12), 5: ((11, 4, 27), (22, 4, 38), 19, 30), 6: ((17, 4, 33), (17, 4, 33), 25, 25),
+      7: ((15, 4, 31), (17, 4, 33), 23, 25), 8: ((12, 4, 28), (17, 4, 33), 20, 25), 9: ((3, 2, 11), (3, 2, 11), 5, 5)}
+M = (0.6, 0.4, 1.4)
+PASS_RANGES = {2: {"sl": M, "tp": M, "be": M, "salv": M},
+               3: {"off": (0.5, 0.5, 1.5), "exp": (0.5, 0.5, 1.5), "sess": (0, 2, 4)}}
+PASS_KEYS = {1: ["side", "right", "left"], 2: ["sl", "tp", "be", "salv"], 3: ["off", "exp", "sess"]}
+
+
+def write_set(path, preset, values, optim):
+    """values: {input name: value}; optim: {input name: (start, step, stop)}"""
     lines = []
-    for typ, name, val in inputs:
-        v, opt = val, None
-        if name.startswith("InpUseP") and len(name) == 8:
-            v = "true" if int(name[-1]) == p else "false"
-        elif name in ("InpShowPanel", "InpExportCSV"):
+    for typ, nm, val in inputs:
+        v = val
+        if nm.startswith("InpUseP") and len(nm) == 8:
+            v = "true" if int(nm[-1]) == preset else "false"
+        elif nm in ("InpShowPanel", "InpExportCSV"):
             v = "false"
-        elif name == "InpExtraCommissionPerLot":
+        elif nm == "InpExtraCommissionPerLot":
             v = "7.0"
-        elif name == "InpSideMode":
-            opt = (0, 1, 2)
-        elif name == "InpOvrRight":
-            v, opt = str(cr), rr
-        elif name == "InpOvrLeft":
-            v, opt = str(cl), ll
-        lines.append(f"{name}={v}||{opt[0]}||{opt[1]}||{opt[2]}||Y" if opt else f"{name}={v}")
-    out = root / "sets" / f"pass1_P{p}.set"
-    out.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-16"))   # UTF-16 LE + BOM, as MT5 writes
-    print("wrote", out.name, len(lines), "inputs")
+        if nm in values:
+            v = str(values[nm])
+        lines.append(f"{nm}={v}||{optim[nm][0]}||{optim[nm][1]}||{optim[nm][2]}||Y" if nm in optim else f"{nm}={v}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-16"))   # UTF-16 LE + BOM, as MT5 writes
+
+
+def locked_values(cfg, upto):
+    vals = {}
+    for k in range(1, upto + 1):
+        for key, v in cfg.get(f"pass{k}", {}).items():
+            vals[NAME[key]] = v
+    return vals
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mt5", default=None, help="MT5 Tester profile folder to copy the PASS_* tree into")
+    a = ap.parse_args()
+    out = root / "sets"
+    for old in out.glob("*.set"):          # remove the flat files from earlier versions
+        old.unlink()
+    locked = json.loads((root / "tools" / "locked.json").read_text())
+    n = 0
+
+    # Pass 1: ranges for every preset (centre = source values)
+    for p, (rr, ll, cr, cl) in P1.items():
+        vals = {"InpOvrRight": cr, "InpOvrLeft": cl}
+        opt = {"InpSideMode": (0, 1, 2), "InpOvrRight": rr, "InpOvrLeft": ll}
+        write_set(out / "PASS_1" / "Ranges" / f"pass1_P{p}_range.set", p, vals, opt); n += 1
+
+    # Locked sets and the following pass's range sets
+    for k, cfg in locked.items():
+        p = int(k)
+        for ps in (1, 2, 3):
+            if f"pass{ps}" not in cfg:
+                continue
+            vals = locked_values(cfg, ps)
+            write_set(out / f"PASS_{ps}" / "Locked" / f"P{p}_pass{ps}_locked.set", p, vals, {}); n += 1
+            nxt = ps + 1
+            if nxt in PASS_RANGES:
+                opt = {NAME[key]: rng for key, rng in PASS_RANGES[nxt].items()}
+                base = dict(vals)
+                for key in PASS_KEYS[nxt]:
+                    base.setdefault(NAME[key], DEFAULT[key])
+                write_set(out / f"PASS_{nxt}" / "Ranges" / f"pass{nxt}_P{p}_range.set", p, base, opt); n += 1
+    print(f"wrote {n} set files under {out}")
+
+    if a.mt5:
+        dst = pathlib.Path(a.mt5)
+        for d in sorted(out.glob("PASS_*")):
+            shutil.copytree(d, dst / d.name, dirs_exist_ok=True)
+        print("copied PASS_* folders to", dst)
+
+
+if __name__ == "__main__":
+    main()

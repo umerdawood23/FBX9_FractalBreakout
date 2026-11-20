@@ -8,3 +8,6 @@
 - Stage 0 replication gate added before Stage 3.
 - Last ~3 months held out as an untouched vault; costs stress ladder; block-bootstrap Monte Carlo (trades cluster).
 - Portfolio heat cap, news CSV handling, regime filter, health throttle, prop-firm table.
+
+## v0.11
+- `InpFastTicks`: skip ticks inside the same M1 bar when management is bar-based and DD breakers are off (speed only; results must match v0.10 - validate before relying on it).

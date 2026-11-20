@@ -5,16 +5,18 @@ Nine-preset swing-high/low pending-stop breakout EA for XAUUSD (Exness MT5), bui
 ## Layout
 | Folder | Contents |
 |---|---|
-| `mql5/` | EA source (`.mq5`) and `.cpp` mirror. Copy the `.mq5` to `MQL5\Experts\` and compile in MetaEditor |
-| `sets/` | MT5 `.set` files (`pass1_P1..P9.set`, later `pass2_*`, `locked_*`) |
+| `mql5/` | EA source (`.mq5`) and a `.cpp` mirror (reference only - do NOT compile or run it) |
+| `sets/` | Generated MT5 sets: `PASS_n\Ranges`, `PASS_n\Locked` |
+| `tools/` | `make_sets.py` (+ `locked.json`, your chosen plateau values per preset per pass) |
 | `python/` | `fbx9_analyze.py` (trade-CSV analysis, cost stress, Monte Carlo) |
-| `tools/` | `make_sets.py` regenerates `.set` files from the EA inputs |
-| `data/` | Trade CSVs from the tester (git-ignored) |
-| `reports/` | Analyzer output (git-ignored) |
-| `results/` | Optimization screenshots / XML per pass (git-ignored) |
-| `docs/` | Changelog, blueprint change log, specification |
+| `data/` | Trade CSVs (git-ignored) |
+| `reports/`, `results/` | Analyzer output / optimization screenshots (git-ignored) |
+| `docs/` | `ROADMAP.md`, `CHANGELOG.md` |
 
-## Workflow
-1. Baseline CSV run (`InpExportCSV=true`, single run) -> copy CSV to `data/` -> `python python\fbx9_analyze.py data\<file>.csv`
-2. Pass 1 per preset: load `sets\pass1_P#.set`, optimize, save results to `results\pass1_P#\`
-3. Pass 2, Pass 3, locked set, real-tick verification, Monte Carlo
+## Commands (PowerShell, repo root)
+```powershell
+python tools\make_sets.py --mt5 "C:\Users\RBTG V2\AppData\Roaming\MetaQuotes\Terminal\FED78DF8B446D48AE2B18D6F2CB285A6\MQL5\Profiles\Tester\S03_FBX9_FractalBreakout"
+python python\fbx9_analyze.py data\<trade_csv>.csv --out reports\<name>
+git add . ; git commit -m "message" ; git push
+```
+Use the terminal for these. The VS Code Run button on `.py` / `.cpp` files runs Linux or g++ commands that do not work here.
