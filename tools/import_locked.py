@@ -13,8 +13,9 @@ import argparse, json, pathlib, re
 root = pathlib.Path(__file__).resolve().parents[1]
 KEYS = {1: {"InpSideMode": "side", "InpOvrRight": "right", "InpOvrLeft": "left"},
         2: {"InpMulSL": "sl", "InpMulTP": "tp", "InpMulBE": "be", "InpMulSalvage": "salv"},
-        3: {"InpMulOffset": "off", "InpMulExpiry": "exp", "InpSessionStartHour": "sess"}}
-INTS = {"side", "right", "left", "sess"}
+        3: {"InpMulOffset": "off", "InpMulExpiry": "exp", "InpSessionStartHour": "sess"},
+        4: {"InpMulSL": "sl", "InpMulSalvage": "salv", "InpMulTrail": "trail", "InpMaxHoldHours": "hold"}}
+INTS = {"side", "right", "left", "sess", "hold"}
 
 
 def read_set(path):
@@ -42,10 +43,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mt5", required=True)
     a = ap.parse_args()
+    if "<" in a.mt5 or ">" in a.mt5:
+        raise SystemExit("ERROR: replace the <placeholder> with your real folder path.")
     base = pathlib.Path(a.mt5)
+    if not base.exists():
+        raise SystemExit(f"ERROR: folder not found: {base}")
+    found = 0
     lj = root / "tools" / "locked.json"
     locked = json.loads(lj.read_text()) if lj.exists() else {}
-    for ps in (1, 2, 3):
+    for ps in (1, 2, 3, 4):
         folder = base / f"PASS_{ps}" / "Locked"
         if not folder.exists():
             continue
@@ -70,10 +76,13 @@ def main():
                     continue
                 v = float(vals[name])
                 out[key] = int(round(v)) if key in INTS else v
+            found += 1
             locked.setdefault(p, {})[f"pass{ps}"] = out
             print(f"P{p} pass{ps}: {out}" + ("   WARN: " + "; ".join(warns) if warns else ""))
+    if found == 0:
+        raise SystemExit("ERROR: no P#_passN_locked.set files found under PASS_n\\Locked in that folder.")
     lj.write_text(json.dumps(locked, indent=2))
-    print("updated", lj)
+    print(f"updated {lj} from {found} locked sets")
 
 
 if __name__ == "__main__":
