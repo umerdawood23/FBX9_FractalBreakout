@@ -88,6 +88,8 @@ def locked_values(cfg, upto):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mt5", default=None, help="MT5 Tester profile folder to copy the PASS_* tree into")
+    ap.add_argument("--overwrite-locked", action="store_true",
+                    help="also overwrite existing Locked files in the MT5 folder (default: keep your saved ones)")
     a = ap.parse_args()
     out = root / "sets"
     for old in out.glob("*.set"):          # remove the flat files from earlier versions
@@ -120,9 +122,15 @@ def main():
 
     if a.mt5:
         dst = pathlib.Path(a.mt5)
-        for d in sorted(out.glob("PASS_*")):
-            shutil.copytree(d, dst / d.name, dirs_exist_ok=True)
-        print("copied PASS_* folders to", dst)
+        kept = 0
+        for f in sorted(out.glob("PASS_*/*/*.set")):
+            target = dst / f.relative_to(out)
+            if target.exists() and f.parent.name == "Locked" and not a.overwrite_locked:
+                kept += 1
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, target)
+        print(f"copied sets to {dst} (kept {kept} existing Locked files; use --overwrite-locked to replace them)")
 
 
 if __name__ == "__main__":

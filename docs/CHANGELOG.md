@@ -11,3 +11,5 @@
 
 ## v0.11
 - `InpFastTicks`: skip ticks inside the same M1 bar when management is bar-based and DD breakers are off (speed only; results must match v0.10 - validate before relying on it).
+
+- tools: `import_locked.py` reads saved locked sets into locked.json; `make_sets.py --mt5` no longer overwrites existing Locked files (use `--overwrite-locked`).
