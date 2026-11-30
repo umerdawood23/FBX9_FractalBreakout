@@ -18,8 +18,8 @@
 //|  (f) MQL_TESTER-guarded CSV logger  (g) ML meta-label gate       |
 //+------------------------------------------------------------------+
 #property copyright "Quant Marketing Agency - QuantForge"
-#property version   "0.11"
-#property description "FBX9: swing high/low pending-stop breakout, 9 presets, BE / trail / salvage ladder."
+#property version   "0.12"
+#property description "FBX9: swing high/low pending-stop breakout, 9 presets, BE / trail / salvage ladder. v0.12: per-preset portfolio mode + heat cap."
 
 #include <Trade\Trade.mqh>
 
@@ -90,6 +90,12 @@ enum ENUM_NEWS_ACTION
    NEWS_OFF               = 0,
    NEWS_BLOCK_ONLY        = 1, // cancel pendings + block new ones in window
    NEWS_BLOCK_AND_PROTECT = 2  // as above + move profitable trades to BE-lock
+};
+
+enum ENUM_CFG_MODE
+{
+   CFG_GLOBAL     = 0,   // Global overrides (v0.11 behaviour - optimize ONE preset at a time)
+   CFG_PER_PRESET = 1    // Portfolio: locked per-preset configs for P1, P2, P4, P5 (others disabled)
 };
 
 enum ENUM_ML_GATE
@@ -227,6 +233,42 @@ input bool   InpExportCSV           = false;   // Triple-barrier CSV (Strategy T
 input bool   InpShowPanel           = true;    // On-chart panel (turn off for fast backtests)
 input bool   InpFastTicks           = true;    // Skip ticks inside the same M1 bar (faster tests, same results)
 
+input group "=== 15 PORTFOLIO MODE v0.12 (set InpCfgMode = CFG_PER_PRESET for the combined test) ==="
+input ENUM_CFG_MODE InpCfgMode      = CFG_GLOBAL; // Config mode (CFG_GLOBAL = v0.11 behaviour)
+input double InpHeatCapPct          = 0.0;     // Portfolio heat cap: open risk % of equity (0 = off)
+// P1 (D1 3/25) locked: pass1 + pass2 verified
+input ENUM_SIDE_MODE InpC1Side      = SIDE_BOTH; // P1 side
+input int    InpC1Right             = 3;       // P1 fractal right bars
+input int    InpC1Left              = 29;      // P1 fractal left bars
+input double InpC1SL                = 1.0;     // P1 stop-loss multiplier (inert: salvage controls the loss)
+input double InpC1TP                = 1.4;     // P1 take-profit multiplier
+input double InpC1BE                = 1.0;     // P1 break-even multiplier
+input double InpC1Salv              = 1.0;     // P1 salvage multiplier
+// P2 (D1 3/15) locked
+input ENUM_SIDE_MODE InpC2Side      = SIDE_BOTH; // P2 side
+input int    InpC2Right             = 2;       // P2 fractal right bars
+input int    InpC2Left              = 15;      // P2 fractal left bars
+input double InpC2SL                = 1.2;     // P2 stop-loss multiplier
+input double InpC2TP                = 1.0;     // P2 take-profit multiplier
+input double InpC2BE                = 1.4;     // P2 break-even multiplier
+input double InpC2Salv              = 1.0;     // P2 salvage multiplier (inert)
+// P4 (H4 8/12) locked
+input ENUM_SIDE_MODE InpC4Side      = SIDE_BOTH; // P4 side
+input int    InpC4Right             = 8;       // P4 fractal right bars
+input int    InpC4Left              = 15;      // P4 fractal left bars
+input double InpC4SL                = 1.0;     // P4 stop-loss multiplier
+input double InpC4TP                = 1.4;     // P4 take-profit multiplier
+input double InpC4BE                = 1.4;     // P4 break-even multiplier
+input double InpC4Salv              = 1.0;     // P4 salvage multiplier (inert)
+// P5 (H1 19/30) locked (cost-fragile: watch live slippage)
+input ENUM_SIDE_MODE InpC5Side      = SIDE_BOTH; // P5 side
+input int    InpC5Right             = 19;      // P5 fractal right bars
+input int    InpC5Left              = 26;      // P5 fractal left bars
+input double InpC5SL                = 1.0;     // P5 stop-loss multiplier
+input double InpC5TP                = 1.0;     // P5 take-profit multiplier
+input double InpC5BE                = 0.6;     // P5 break-even multiplier
+input double InpC5Salv              = 1.0;     // P5 salvage multiplier
+
 //+------------------------------------------------------------------+
 //| Types and globals                                                |
 //+------------------------------------------------------------------+
@@ -294,6 +336,19 @@ struct SNews
    string   tag;
 };
 
+// v0.12: per-preset configuration (filled once in OnInit by BuildCfg)
+struct SCfg
+{
+   bool           dedicated;   // has its own locked config (only these run in CFG_PER_PRESET)
+   ENUM_SIDE_MODE side;
+   int            right;       // 0 = preset default
+   int            left;        // 0 = preset default
+   double         mSL;
+   double         mTP;
+   double         mBE;
+   double         mSalv;
+};
+
 CTrade    g_trade;
 int       g_hATR        = INVALID_HANDLE;
 int       g_hEMA        = INVALID_HANDLE;
@@ -321,6 +376,11 @@ bool      g_inNews      = false;
 bool      g_newsDayBlk  = false;
 bool      g_ddPaused    = false;
 bool      g_forceRescan = false;
+bool      g_forceRescanP[9];     // v0.12: per-preset forced rescan (only the preset whose deal closed)
+SCfg      g_cfg[9];
+double    g_heatPct     = 0.0;   // v0.12: open risk % of equity
+bool      g_heatBlock   = false;
+int       g_heatBlocks  = 0;
 int       g_dayId       = -1;
 double    g_dayStartEq  = 0.0;
 double    g_peakEq      = 0.0;
@@ -413,6 +473,39 @@ double SepLot(const int idx)
    }
 }
 
+void SetCfg(const int i, const bool ded, const ENUM_SIDE_MODE sd, const int r, const int l,
+            const double sl, const double tp, const double be, const double sv)
+{
+   g_cfg[i].dedicated = ded;
+   g_cfg[i].side      = sd;
+   g_cfg[i].right     = r;
+   g_cfg[i].left      = l;
+   g_cfg[i].mSL       = sl;
+   g_cfg[i].mTP       = tp;
+   g_cfg[i].mBE       = be;
+   g_cfg[i].mSalv     = sv;
+}
+
+// CFG_GLOBAL reproduces v0.11 exactly (the global inputs hit every enabled preset).
+// CFG_PER_PRESET: only P1, P2, P4, P5 are dedicated and enabled; each uses its own locked values.
+void BuildCfg()
+{
+   for(int i = 0; i < 9; i++)
+   {
+      if(InpCfgMode == CFG_GLOBAL)
+         SetCfg(i, true, InpSideMode, InpOvrRight, InpOvrLeft, InpMulSL, InpMulTP, InpMulBE, InpMulSalvage);
+      else
+         SetCfg(i, false, InpSideMode, 0, 0, 1.0, 1.0, 1.0, 1.0);
+   }
+   if(InpCfgMode == CFG_PER_PRESET)
+   {
+      SetCfg(0, true, InpC1Side, InpC1Right, InpC1Left, InpC1SL, InpC1TP, InpC1BE, InpC1Salv);
+      SetCfg(1, true, InpC2Side, InpC2Right, InpC2Left, InpC2SL, InpC2TP, InpC2BE, InpC2Salv);
+      SetCfg(3, true, InpC4Side, InpC4Right, InpC4Left, InpC4SL, InpC4TP, InpC4BE, InpC4Salv);
+      SetCfg(4, true, InpC5Side, InpC5Right, InpC5Left, InpC5SL, InpC5TP, InpC5BE, InpC5Salv);
+   }
+}
+
 bool WeekdayAllowed(const int dow)
 {
    switch(dow)
@@ -497,19 +590,19 @@ SPreset Effective(const int idx, const double vs)
    else if(InpTFOverride == TFO_H4) p.fracTF = PERIOD_H4;
    else if(InpTFOverride == TFO_D1) p.fracTF = PERIOD_D1;
 
-   if(InpOvrRight > 0)   p.right      = InpOvrRight;
-   if(InpOvrLeft > 0)    p.left       = InpOvrLeft;
+   if(g_cfg[idx].right > 0) p.right   = g_cfg[idx].right;
+   if(g_cfg[idx].left > 0)  p.left    = g_cfg[idx].left;
    if(InpMaxPendOvr > 0) p.maxPending = InpMaxPendOvr;
    if(InpMaxPosOvr > 0)  p.maxPos     = InpMaxPosOvr;
 
    p.buyOff         *= InpMulOffset;
    p.sellOff        *= InpMulOffset;
-   p.slPct          *= InpMulSL;
-   p.tpPct          *= InpMulTP;
-   p.beTrig         *= InpMulBE;
-   p.beLock         *= InpMulBE;
-   p.salvTrig       *= InpMulSalvage;
-   p.salvExit       *= InpMulSalvage;
+   p.slPct          *= g_cfg[idx].mSL;
+   p.tpPct          *= g_cfg[idx].mTP;
+   p.beTrig         *= g_cfg[idx].mBE;
+   p.beLock         *= g_cfg[idx].mBE;
+   p.salvTrig       *= g_cfg[idx].mSalv;
+   p.salvExit       *= g_cfg[idx].mSalv;
    p.trailDist      *= InpMulTrail;
    p.trailMinProfit *= InpMulTrail;
    p.trailMax       *= InpMulTrail;
@@ -1177,8 +1270,8 @@ void RescanPreset(const int idx, const bool canPlace)
       return;
    }
    int lim = MathMin(p.maxPending, cap);
-   RescanSide(idx, true,  p, (InpSideMode != SIDE_SHORT_ONLY) ? lim : 0);
-   RescanSide(idx, false, p, (InpSideMode != SIDE_LONG_ONLY)  ? lim : 0);
+   RescanSide(idx, true,  p, (g_cfg[idx].side != SIDE_SHORT_ONLY) ? lim : 0);
+   RescanSide(idx, false, p, (g_cfg[idx].side != SIDE_LONG_ONLY)  ? lim : 0);
 }
 
 //+------------------------------------------------------------------+
@@ -1442,6 +1535,50 @@ void RefreshNewsDayBlock(const datetime now)
    }
 }
 
+// v0.12: open risk of all FBX9 positions as % of equity. Per position the risk distance is the
+// smaller of (open - current SL) and the salvage trigger distance (salvage caps the loss when it
+// triggers before the SL); positions with SL at or beyond break-even carry zero heat.
+// Pending orders are not counted (most never fill); the cap blocks new pendings instead.
+double PortfolioHeatPct()
+{
+   double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(eq <= 0.0)
+      return 0.0;
+   double ts = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   double tv = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
+   if(tv <= 0.0)
+      tv = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   if(ts <= 0.0 || tv <= 0.0)
+      return 0.0;
+
+   double heat = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong t = PositionGetTicket(i);
+      if(t == 0)
+         continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol)
+         continue;
+      int idx = PresetFromMagic((ulong)PositionGetInteger(POSITION_MAGIC));
+      if(idx < 0)
+         continue;
+      bool isBuy = ((ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY);
+      double open = PositionGetDouble(POSITION_PRICE_OPEN);
+      double sl   = PositionGetDouble(POSITION_SL);
+      double vol  = PositionGetDouble(POSITION_VOLUME);
+      if(open <= 0.0 || vol <= 0.0)
+         continue;
+      double lossDist = (sl > 0.0) ? (isBuy ? open - sl : sl - open) : DBL_MAX;
+      if(lossDist <= 0.0)
+         continue;                                   // SL already at/after break-even
+      SPreset p = Effective(idx, g_volScale);
+      double salvDist = open * p.salvTrig / 100.0;
+      double rd = MathMin(lossDist, salvDist);
+      heat += vol * rd / ts * tv;
+   }
+   return heat / eq * 100.0;
+}
+
 void UpdateDayState()
 {
    datetime now = TimeCurrent();
@@ -1526,6 +1663,31 @@ void UpdateGates()
 
    if(InpMaxSpreadPoints > 0 && (int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpMaxSpreadPoints)
       g_canPlace = false;
+
+   // v0.12 portfolio heat cap: block new pendings (and clear existing ones) while open risk is at/above
+   // the cap; release at 90% of the cap to avoid churn.
+   bool hb = false;
+   g_heatPct = 0.0;
+   if(InpHeatCapPct > 0.0)
+   {
+      g_heatPct = PortfolioHeatPct();
+      hb = g_heatBlock ? (g_heatPct >= 0.9 * InpHeatCapPct) : (g_heatPct >= InpHeatCapPct);
+   }
+   if(hb)
+   {
+      g_canPlace = false;
+      if(!g_heatBlock)
+      {
+         g_heatBlocks++;
+         CancelAllPendings();
+      }
+   }
+   else if(g_heatBlock)
+   {
+      for(int i = 0; i < 9; i++)
+         g_forceRescanP[i] = true;                    // heat released: refresh pendings now
+   }
+   g_heatBlock = hb;
 }
 
 //+------------------------------------------------------------------+
@@ -1577,6 +1739,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest 
 
    ENUM_DEAL_ENTRY en = (ENUM_DEAL_ENTRY)HistoryDealGetInteger(dealTk, DEAL_ENTRY);
    g_forceRescan = true;                  // capacity changed: refresh pendings immediately
+   g_forceRescanP[idx] = true;            // v0.12: only the preset whose deal closed
    if(en != DEAL_ENTRY_OUT && en != DEAL_ENTRY_INOUT)
       return;
 
@@ -1658,6 +1821,8 @@ void UpdatePanel()
    string st = g_ddPaused ? "PAUSED (DD breaker)" : (g_canPlace ? "ACTIVE" : "BLOCKED (filters)");
    string s = "FBX9  " + _Symbol + "  " + st + "\n";
    s += StringFormat("Equity %.2f  DD from peak %.2f%%  VolScale %.2f  ATRpctl %.0f  ER %.2f\n", eq, ddPeak, g_volScale, g_atrPctl, g_ER);
+   if(InpHeatCapPct > 0.0)
+      s += StringFormat("Heat %.2f%% of equity (cap %.2f%%)%s\n", g_heatPct, InpHeatCapPct, g_heatBlock ? "  BLOCKING" : "");
    for(int i = 0; i < 9; i++)
       if(g_enabled[i])
          s += StringFormat("P%d  trades %d  net %.2f  open %d\n", i + 1, g_trades[i], g_net[i], CountPositions(i));
@@ -1684,6 +1849,10 @@ void ResolveEnabled()
          g_enabled[6] = InpUseP7;  g_enabled[7] = InpUseP8;  g_enabled[8] = InpUseP9;
          break;
    }
+   if(InpCfgMode == CFG_PER_PRESET)       // portfolio mode runs the locked presets only
+      for(int i = 0; i < 9; i++)
+         if(!g_cfg[i].dedicated)
+            g_enabled[i] = false;
 }
 
 void PrintPresetSummary()
@@ -1714,6 +1883,7 @@ int OnInit()
    }
 
    LoadPresets();
+   BuildCfg();
    ResolveEnabled();
    int cnt = 0;
    for(int i = 0; i < 9; i++)
@@ -1743,8 +1913,17 @@ int OnInit()
    g_mlW[0]    = InpWeight1; g_mlW[1] = InpWeight2; g_mlW[2] = InpWeight3;
    g_mlW[3]    = InpWeight4; g_mlW[4] = InpWeight5; g_mlW[5] = InpWeight6;
 
+   if(InpHeatCapPct < 0.0)
+   {
+      Print("FBX9: InpHeatCapPct must be >= 0.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   g_heatPct = 0.0;
+   g_heatBlock = false;
+   g_heatBlocks = 0;
    for(int i = 0; i < 9; i++)
    {
+      g_forceRescanP[i] = false;
       g_lastRescan[i] = 0;
       g_lastMgmt[i]   = 0;
       g_trades[i]     = 0;
@@ -1772,14 +1951,18 @@ int OnInit()
       FileDelete(g_csvName, FILE_COMMON);   // fresh file per single tester run
 
    PrintPresetSummary();
-   PrintFormat("FBX9: ready on %s, %d preset(s) enabled, lot mode %s, side mode %s.",
-               _Symbol, cnt, EnumToString(InpLotMode), EnumToString(InpSideMode));
+   if(InpCfgMode == CFG_PER_PRESET)
+      Print("FBX9: PORTFOLIO mode - global side/Right/Left/SL/TP/BE/Salvage inputs are ignored; trail/hold/offset/expiry/session stay global (keep defaults).");
+   PrintFormat("FBX9: ready on %s, %d preset(s) enabled, cfg mode %s, heat cap %.2f%%, lot mode %s, side mode %s.",
+               _Symbol, cnt, EnumToString(InpCfgMode), InpHeatCapPct, EnumToString(InpLotMode), EnumToString(InpSideMode));
    g_ready = true;
    return INIT_SUCCEEDED;
 }
 
 void OnDeinit(const int reason)
 {
+   if(InpHeatCapPct > 0.0)
+      PrintFormat("FBX9: heat cap %.2f%% engaged %d time(s).", InpHeatCapPct, g_heatBlocks);
    if(g_hATR != INVALID_HANDLE) IndicatorRelease(g_hATR);
    if(g_hEMA != INVALID_HANDLE) IndicatorRelease(g_hEMA);
    Comment("");
@@ -1821,10 +2004,12 @@ void OnTick()
          continue;
       SPreset p = Effective(i, g_volScale);
       bool newBar = IsNewBar(p.rescanTF, g_lastRescan[i]);
-      if(newBar || g_forceRescan)
+      if(newBar || g_forceRescanP[i])
          RescanPreset(i, g_canPlace && g_cacheOK);
    }
    g_forceRescan = false;
+   for(int i = 0; i < 9; i++)
+      g_forceRescanP[i] = false;
 
    static datetime lastPurge = 0;
    datetime now = TimeCurrent();
