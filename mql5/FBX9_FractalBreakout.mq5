@@ -2071,7 +2071,7 @@ double OnTester()
    double extra = InpExtraCommissionPerLot * totalLots;
    double netAdj = netp - extra;
    if(netAdj <= 0.0)
-      return -1.0 + netAdj / MathMax(deposit, 1.0);   // always negative, bounded
+      return -1.0 + netAdj / MathMax(deposit, 1.0);   // always negatived
 
    double pfAdj = (gl + extra > 0.0) ? gp / (gl + extra) : 5.0;
    double pfCap = MathMin(pfAdj, 5.0);
