@@ -1,0 +1,27 @@
+{
+  "XAUUSD": {
+    "asset": 1,
+    "symbol": "XAUUSD",
+    "lot": 0.1,
+    "extra_commission": 7.0,
+    "max_spread": 500,
+    "contract": 100,
+    "stress": "0,10,20,40,80",
+    "portfolio": [
+      1,
+      2,
+      4,
+      5
+    ]
+  },
+  "US500": {
+    "asset": 2,
+    "symbol": "US500",
+    "lot": 0.14,
+    "extra_commission": 0.25,
+    "max_spread": 500,
+    "contract": 1,
+    "stress": "0,0.25,0.5,1,2",
+    "portfolio": []
+  }
+}
