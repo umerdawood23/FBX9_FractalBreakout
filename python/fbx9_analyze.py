@@ -9,11 +9,14 @@ Output: console tables + CSV files in --out (default ./fbx9_report).
 Usage : python fbx9_analyze.py FBX9_XAUUSD_QDM_S101_tester.csv
         python fbx9_analyze.py trades.csv --since 2025-01-01 --until 2026-11-06
         python fbx9_analyze.py trades.csv --contract 100 --block 5 --paths 10000
+        python fbx9_analyze.py FBX9_US500_QDM_S101_tester.csv --market US500   (contract + cost-stress steps from tools\\markets.json)
 
 Needs : pip install pandas numpy
 """
 import argparse
+import json
 import os
+import pathlib
 import numpy as np
 import pandas as pd
 
@@ -78,15 +81,29 @@ def mc_block_bootstrap(daily, initial, paths, block, seed=7):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("csv")
-    ap.add_argument("--contract", type=float, default=100.0, help="contract size (oz per lot for gold)")
+    ap.add_argument("--market", default=None, help="market key in tools/markets.json: sets contract and cost-stress steps")
+    ap.add_argument("--contract", type=float, default=None, help="contract size per lot (default 100 = gold, or from --market)")
     ap.add_argument("--initial", type=float, default=10000.0)
     ap.add_argument("--since", default=None)
     ap.add_argument("--until", default=None)
-    ap.add_argument("--stress", default="0,10,20,40,80", help="extra USD cost per lot (round turn)")
+    ap.add_argument("--stress", default=None, help="extra USD cost per lot (round turn); default 0,10,20,40,80 (gold) or from --market")
     ap.add_argument("--paths", type=int, default=10000)
     ap.add_argument("--block", type=int, default=5, help="block length in days for the bootstrap")
     ap.add_argument("--out", default="fbx9_report")
     a = ap.parse_args()
+    if a.market:
+        mfile = pathlib.Path(__file__).resolve().parents[1] / "tools" / "markets.json"
+        mk = json.loads(mfile.read_text()).get(a.market)
+        if mk is None:
+            raise SystemExit(f"ERROR: market '{a.market}' not in {mfile}")
+        if a.contract is None:
+            a.contract = float(mk["contract"])
+        if a.stress is None:
+            a.stress = mk["stress"]
+    if a.contract is None:
+        a.contract = 100.0
+    if a.stress is None:
+        a.stress = "0,10,20,40,80"
 
     df = pd.read_csv(a.csv)
     df["entry_time"] = pd.to_datetime(df["entry_time"], format="%Y.%m.%d %H:%M:%S", errors="coerce")

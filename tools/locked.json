@@ -1,87 +1,90 @@
 {
-  "1": {
-    "pass1": {
-      "side": 0,
-      "right": 3,
-      "left": 29
+  "XAUUSD": {
+    "1": {
+      "pass1": {
+        "side": 0,
+        "right": 3,
+        "left": 29
+      },
+      "pass2": {
+        "sl": 1.0,
+        "tp": 1.4,
+        "be": 1.0,
+        "salv": 1.0
+      }
     },
-    "pass2": {
-      "sl": 1.0,
-      "tp": 1.4,
-      "be": 1.0,
-      "salv": 1.0
-    }
-  },
-  "2": {
-    "pass1": {
-      "side": 0,
-      "right": 2,
-      "left": 15
+    "2": {
+      "pass1": {
+        "side": 0,
+        "right": 2,
+        "left": 15
+      },
+      "pass2": {
+        "sl": 1.2,
+        "tp": 1.0,
+        "be": 1.4,
+        "salv": 1.0
+      }
     },
-    "pass2": {
-      "sl": 1.2,
-      "tp": 1.0,
-      "be": 1.4,
-      "salv": 1.0
-    }
-  },
-  "4": {
-    "pass1": {
-      "side": 0,
-      "right": 8,
-      "left": 15
+    "4": {
+      "pass1": {
+        "side": 0,
+        "right": 8,
+        "left": 15
+      },
+      "pass2": {
+        "sl": 1.0,
+        "tp": 1.4,
+        "be": 1.4,
+        "salv": 1.0
+      },
+      "pass3": {
+        "off": 1.0,
+        "exp": 1.0,
+        "sess": 0
+      }
     },
-    "pass2": {
-      "sl": 1.0,
-      "tp": 1.4,
-      "be": 1.4,
-      "salv": 1.0
+    "5": {
+      "pass1": {
+        "side": 0,
+        "right": 19,
+        "left": 26
+      },
+      "pass2": {
+        "sl": 1.0,
+        "tp": 1.0,
+        "be": 0.6,
+        "salv": 1.0
+      }
     },
-    "pass3": {
-      "off": 1.0,
-      "exp": 1.0,
-      "sess": 0
-    }
-  },
-  "5": {
-    "pass1": {
-      "side": 0,
-      "right": 19,
-      "left": 26
+    "6": {
+      "pass1": {
+        "side": 0,
+        "right": 17,
+        "left": 25
+      }
     },
-    "pass2": {
-      "sl": 1.0,
-      "tp": 1.0,
-      "be": 0.6,
-      "salv": 1.0
+    "7": {
+      "pass1": {
+        "side": 0,
+        "right": 15,
+        "left": 25
+      }
+    },
+    "8": {
+      "pass1": {
+        "side": 0,
+        "right": 12,
+        "left": 21
+      }
+    },
+    "9": {
+      "pass1": {
+        "side": 0,
+        "right": 11,
+        "left": 7
+      }
     }
   },
-  "6": {
-    "pass1": {
-      "side": 0,
-      "right": 17,
-      "left": 25
-    }
-  },
-  "7": {
-    "pass1": {
-      "side": 0,
-      "right": 15,
-      "left": 25
-    }
-  },
-  "8": {
-    "pass1": {
-      "side": 0,
-      "right": 12,
-      "left": 21
-    }
-  },
-  "9": {
-    "pass1": {
-      "side": 0,
-      "right": 11,
-      "left": 7
-    }
-  }
+  "US500": {}
 }

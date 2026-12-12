@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 """
-Read the locked .set files you saved in MT5 and merge their values into tools/locked.json.
-Then run  python tools\\make_sets.py --mt5 <folder>  to generate the next pass's range sets.
+Read the locked .set files you saved in MT5 and merge their values into tools/locked.json (market -> preset -> pass).
+Then run  python tools\\make_sets.py --market <m> --mt5 <folder>  to generate the next pass's range sets.
 
 Usage (repo root):
-    python tools\\import_locked.py --mt5 "C:\\Users\\<you>\\AppData\\Roaming\\MetaQuotes\\Terminal\\<id>\\MQL5\\Profiles\\Tester\\S03_FBX9_FractalBreakout"
+    python tools\\import_locked.py --market US500 --mt5 "C:\\Users\\RBTG V2\\AppData\\Roaming\\MetaQuotes\\Terminal\\FED78DF8B446D48AE2B18D6F2CB285A6\\MQL5\\Profiles\\Tester\\S03_FBX9_FractalBreakout"
 
-Expected files:  PASS_1\\Locked\\P#_pass1_locked.set, PASS_2\\Locked\\P#_pass2_locked.set, PASS_3\\Locked\\P#_pass3_locked.set
+Expected files:  <profile>\\<market>\\PASS_n\\Locked\\P#_passN_locked.set
 """
-import argparse, json, pathlib, re
+import argparse
+import json
+import pathlib
+import re
 
-root = pathlib.Path(__file__).resolve().parents[1]
+import fbx9_common as c
+
+root = c.root
 KEYS = {1: {"InpSideMode": "side", "InpOvrRight": "right", "InpOvrLeft": "left"},
         2: {"InpMulSL": "sl", "InpMulTP": "tp", "InpMulBE": "be", "InpMulSalvage": "salv"},
         3: {"InpMulOffset": "off", "InpMulExpiry": "exp", "InpSessionStartHour": "sess"},
         4: {"InpMulSL": "sl", "InpMulSalvage": "salv", "InpMulTrail": "trail", "InpMaxHoldHours": "hold"}}
-INTS = {"side", "right", "left", "sess", "hold"}
 
 
 def read_set(path):
     raw = path.read_bytes()
+    text = ""
     for enc in ("utf-16", "utf-8-sig", "cp1252"):
         try:
             text = raw.decode(enc)
@@ -41,16 +46,19 @@ def read_set(path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--market", required=True, help="market key from tools/markets.json")
     ap.add_argument("--mt5", required=True)
     a = ap.parse_args()
     if "<" in a.mt5 or ">" in a.mt5:
         raise SystemExit("ERROR: replace the <placeholder> with your real folder path.")
-    base = pathlib.Path(a.mt5)
+    mk = c.get_market(a.market)
+    base = pathlib.Path(a.mt5) / a.market
     if not base.exists():
         raise SystemExit(f"ERROR: folder not found: {base}")
     found = 0
     lj = root / "tools" / "locked.json"
-    locked = json.loads(lj.read_text()) if lj.exists() else {}
+    allm = json.loads(lj.read_text()) if lj.exists() else {}
+    locked = allm.setdefault(a.market, {})
     for ps in (1, 2, 3, 4):
         folder = base / f"PASS_{ps}" / "Locked"
         if not folder.exists():
@@ -69,20 +77,25 @@ def main():
                 warns.append("optimization ticks still set on: " + ", ".join(opt))
             if vals.get("InpExportCSV", "false").lower() == "true":
                 warns.append("InpExportCSV is true")
+            if vals.get("InpAssetID") and int(float(vals["InpAssetID"])) != mk["asset"]:
+                warns.append(f"InpAssetID {vals['InpAssetID']} does not match market {a.market} (asset {mk['asset']})")
+            es = vals.get("InpExpectedSymbol", "")
+            if es and es.upper() != mk["symbol"].upper():
+                warns.append(f"InpExpectedSymbol '{es}' does not match market symbol '{mk['symbol']}'")
             out = {}
             for name, key in KEYS[ps].items():
                 if name not in vals:
                     warns.append(f"{name} missing")
                     continue
                 v = float(vals[name])
-                out[key] = int(round(v)) if key in INTS else v
+                out[key] = int(round(v)) if key in c.INTS else v
             found += 1
             locked.setdefault(p, {})[f"pass{ps}"] = out
-            print(f"P{p} pass{ps}: {out}" + ("   WARN: " + "; ".join(warns) if warns else ""))
+            print(f"{a.market} P{p} pass{ps}: {out}" + ("   WARN: " + "; ".join(warns) if warns else ""))
     if found == 0:
-        raise SystemExit("ERROR: no P#_passN_locked.set files found under PASS_n\\Locked in that folder.")
-    lj.write_text(json.dumps(locked, indent=2))
-    print(f"updated {lj} from {found} locked sets")
+        raise SystemExit(f"ERROR: no P#_passN_locked.set files found under {base}\\PASS_n\\Locked.")
+    lj.write_text(json.dumps(allm, indent=2) + "\n")
+    print(f"updated {lj} ({a.market}) from {found} locked sets")
 
 
 if __name__ == "__main__":
