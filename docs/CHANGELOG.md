@@ -37,3 +37,7 @@
 - New `InpExpectedSymbol`: the EA refuses to start if the chart symbol does not contain the text (blank = off).
 - tools: `markets.json` (asset id, symbol guard, lot, cost buffer, contract, stress steps, portfolio list); `locked.json` is keyed market -> preset -> pass; `make_sets.py` and `import_locked.py` take `--market`; sets live in `sets\<market>\PASS_n`; new `make_portfolio.py --market <m>` writes `<market>_portfolio.set` (optional `--risk-exit`, `--sss`, `--live`); the analyzer takes `--market` for contract and cost-stress steps.
 - Regression gates still to run in MT5 (not run here): gold portfolio on v0.13 must equal v0.12 exactly (P1 162 / P2 128 / P4 339 / P5 705-707 trades, net +40,722.87 at 0.10 lot); one preset from its slot must equal the same preset in CFG_GLOBAL; then a separate %-risk sanity run.
+
+## US500 Pass 1 log (US500_QDM, 0.14 lot, in-sample 2020.01.01-2024.05.27, forward 2024.05.28-2026.08.11)
+- P2: plateau found (BOTH, Right 2-5, Left 12-21, PF 1.39-1.55). Candidate R3 L18 failed the forward bar: forward PF 1.18 (< 1.2), 48 trades, net +11.31 (the largest trade, +21.00, exceeds the net). No US500 lock for P2; other cells not tried (would use forward data to pick).
+- P3: 45-cell grid. Short-only looked best in-sample (Right 1, PF 1.43-1.64) but is negative in forward. Long-only and BOTH at Right 3 are strong (PF 1.35-1.7) but Right 3 was the grid edge and Right 2 is much weaker, so the Right range was extended to 3-7 (Left 5-11) before any lock.

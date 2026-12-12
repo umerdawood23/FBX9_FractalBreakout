@@ -75,6 +75,9 @@ def main():
     n = 0
 
     for p, (rr, ll, cr, cl) in P1.items():
+        ov = mk.get("p1_ranges", {}).get(str(p))     # per-market Pass 1 range override [[R start,step,stop],[L start,step,stop]]
+        if ov:
+            rr, ll = tuple(ov[0]), tuple(ov[1])
         vals = dict(base_vals, InpOvrRight=cr, InpOvrLeft=cl)
         opt = {"InpSideMode": (0, 1, 2), "InpOvrRight": rr, "InpOvrLeft": ll}
         c.write_set(out / "PASS_1" / "Ranges" / f"pass1_P{p}_range.set", inputs, vals, opt, enabled={p}); n += 1

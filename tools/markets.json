@@ -22,6 +22,20 @@
     "max_spread": 500,
     "contract": 1,
     "stress": "0,0.25,0.5,1,2",
-    "portfolio": []
+    "portfolio": [],
+    "p1_ranges": {
+      "3": [
+        [
+          3,
+          1,
+          7
+        ],
+        [
+          5,
+          2,
+          11
+        ]
+      ]
+    }
   }
 }
